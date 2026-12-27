@@ -1,148 +1,298 @@
 import { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Image,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  StyleSheet,
+  Platform,
+  ActivityIndicator,
+} from 'react-native';
 
-// 1. Sample lessons. The Norwegian sentence is split around the study phrase.
-type Translation = {
-  sentence: [string, string, string];
-  english: string;
-  vietnamese: string;
-  root: string;
-  note: string;
+// 1. Backend configuration
+
+const API_URL = 'http://192.168.10.198:8000/translate';
+
+// 2. Data structures
+
+type Vocabulary = {
+    word: string;
+    root: string;
+    english: string;
+    vietnamese: string;
+    explanation: string;
 };
 
-const lessons: Translation[][] = [
-  [
-    {
-      sentence: ['Jeg prøver å ', 'tilpasse meg', ' livet i Norge.'],
-      english: 'I’m trying to adapt to life in Norway.',
-      vietnamese: 'Tôi đang cố thích nghi với cuộc sống ở Na Uy.',
-      root: 'å tilpasse seg',
-      note: 'Thích nghi. Đại từ phản thân đổi theo chủ ngữ, ví dụ jeg tilpasser meg, du tilpasser deg.',
-    },
-    {
-      sentence: ['Jeg prøver å ', 'venne meg til', ' livet i Norge.'],
-      english: 'I’m trying to get used to life in Norway.',
-      vietnamese: 'Tôi đang cố làm quen với cuộc sống ở Na Uy.',
-      root: 'å venne seg til',
-      note: 'Dần làm quen với điều gì. Khi theo sau là động từ, dùng til å, chẳng hạn venne seg til å bo alene.',
-    },
-    {
-      sentence: ['Jeg forsøker å ', 'finne meg til rette', ' i Norge.'],
-      english: 'I’m trying to settle into life in Norway.',
-      vietnamese: 'Tôi đang cố hòa nhập ở Na Uy.',
-      root: 'å finne seg til rette',
-      note: 'Dần cảm thấy thoải mái ở nơi mới. Cụm này nhấn mạnh cảm giác hòa nhập.',
-    },
-  ],
-  [
-    {
-      sentence: ['Jeg ', 'gleder meg til', ' å se deg igjen.'],
-      english: 'I’m looking forward to seeing you again.',
-      vietnamese: 'Mình rất mong được gặp lại bạn.',
-      root: 'å glede seg til',
-      note: 'Háo hức mong chờ. Với chủ ngữ jeg, dùng meg thay cho seg.',
-    },
-    {
-      sentence: ['Jeg ', 'ser fram til', ' å se deg igjen.'],
-      english: 'I look forward to seeing you again.',
-      vietnamese: 'Tôi mong được gặp lại bạn.',
-      root: 'å se fram til',
-      note: 'Mong đợi. Cách nói này cũng phù hợp khi viết thư. Có thể viết frem thay cho fram.',
-    },
-    {
-      sentence: ['Jeg ', 'kan nesten ikke vente', ' med å se deg igjen.'],
-      english: 'I can hardly wait to see you again.',
-      vietnamese: 'Mình nóng lòng muốn gặp lại bạn.',
-      root: 'kan nesten ikke vente',
-      note: 'Nóng lòng, gần như không thể chờ thêm. Cách nói này thể hiện sự háo hức mạnh hơn.',
-    },
-  ],
-];
+type Translation = {
+    style: string;
+    norwegian: string;
+    english: string;
+    vietnamese: string;
+    vocabulary: Vocabulary[];
+};
 
-function normalize(value: string) {
-  return value.trim().toLowerCase().replace(/’/g, "'").replace(/[.!]+$/, '');
-}
+// 3. Translation card
 
-// 2. Each card controls its own explanation.
 function TranslationCard({ item }: { item: Translation }) {
   const [expanded, setExpanded] = useState(false);
-  const [start, phrase, end] = item.sentence;
+
   return (
-    <Pressable style={s.card} onPress={() => setExpanded(!expanded)}
-      accessibilityRole="button" accessibilityState={{ expanded }}>
-      <Text style={s.norwegian}>{start}<Text style={s.highlight}>{phrase}</Text>{end}</Text>
-      <Text style={s.english}>{item.english}</Text>
-      <Text style={s.secondary}>{item.vietnamese}</Text>
-      {expanded && (
-        <View style={s.detail}>
-          <Text style={s.norwegian}>{item.root}</Text>
-          <Text style={s.english}>{item.note}</Text>
-        </View>
+    <View style={s.card}>
+      <Text style={s.label}>
+        {item.style}
+      </Text>
+
+      <Text style={s.norwegian}>
+        {item.norwegian}
+      </Text>
+
+      <Text style={s.english}>
+        {item.english}
+      </Text>
+
+      <Text style={s.secondary}>
+        {item.vietnamese}
+      </Text>
+
+      {item.vocabulary.length > 0 && (
+        <Pressable
+          onPress={() => setExpanded(!expanded)}
+        >
+          <Text style={s.chip}>
+            {expanded
+              ? 'Hide vocabulary ▲'
+              : `Vocabulary (${item.vocabulary.length}) ▼`}
+          </Text>
+        </Pressable>
       )}
-    </Pressable>
+
+      {expanded &&
+        item.vocabulary.map((vocab, index) => (
+          <View key={index} style={s.detail}>
+
+            <Text style={s.norwegian}>
+              {vocab.root}
+            </Text>
+
+            <Text style={s.english}>
+              🇬🇧 {vocab.english}
+            </Text>
+
+            <Text style={s.english}>
+              🇻🇳 {vocab.vietnamese}
+            </Text>
+
+            <Text style={s.secondary}>
+              {vocab.explanation}
+            </Text>
+
+          </View>
+        ))}
+    </View>
   );
 }
 
-// 3. Home keeps the input and the submitted result separate.
-const samples = [lessons[0][0].vietnamese, lessons[1][0].english];
+// 4. Main application
+
 export default function App() {
-  const [input, setInput] = useState(samples[0]);
-  const [result, setResult] = useState<number | null>(0);
+  const [input, setInput] = useState('');
+  const [pairingCode, setPairingCode] = useState('');
 
-  function edit(value: string) {
-    setInput(value);
-    setResult(null);
-  }
+  const [translations, setTranslations] =
+    useState<Translation[]>([]);
 
-  function translate() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  // 5. Translation function
+
+  async function translate() {
+    if (loading) return;
+
+    if (!input.trim()) {
+      setError('Please enter a sentence.');
+      return;
+    }
+
+    if (pairingCode.trim().length !== 8) {
+      setError('Please enter your 8-character pairing code.');
+      return;
+    }
+
     Keyboard.dismiss();
-    const query = normalize(input);
-    const index = lessons.findIndex(group => group.some(item =>
-      [item.english, item.vietnamese].some(text => normalize(text) === query)
-    ));
-    setResult(index);
+
+    setLoading(true);
+    setError('');
+    setTranslations([]);
+
+    try {
+      const response = await fetch(API_URL, {
+        method: 'POST',
+
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Pair': pairingCode.trim().toLowerCase(),
+        },
+
+        body: JSON.stringify({
+          text: input.trim(),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(
+          typeof data.detail === 'string'
+            ? data.detail
+            : 'Translation failed.'
+        );
+        return;
+      }
+
+      setTranslations(data.translations);
+
+    } catch (error) {
+      setError(
+        'Cannot connect to the server. Check your Wi-Fi and backend.'
+      );
+
+      console.log(error);
+
+    } finally {
+      setLoading(false);
+    }
   }
+
+  // 6. User interface
 
   return (
     <View style={s.screen}>
       <StatusBar style="dark" />
-      <ScrollView contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
+
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={s.content}
+      >
+
+        {/* Header */}
+
         <View style={s.row}>
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>NorskKompis</Text>
-            <Text style={s.label}>BOKMÅL  ·  B1 – B2</Text>
+            <Text style={s.title}>
+              NorskKompis
+            </Text>
+
+            <Text style={s.label}>
+              BOKMÅL · B1 – B2
+            </Text>
           </View>
-          <Image source={require('./assets/sno.png')} style={s.fox} resizeMode="contain" />
+
+          <Image
+            source={require('./assets/sno.png')}
+            style={s.fox}
+            resizeMode="contain"
+          />
         </View>
-        <View style={s.row}>
-          <Text style={s.secondary}>Try a sample</Text>
-          {samples.map((sample, i) => (
-            <Pressable key={sample} onPress={() => edit(sample)}>
-              <Text style={[s.chip, input === sample && s.selected]}>{i === 0 ? 'Việt' : 'English'}</Text>
-            </Pressable>
-          ))}
+
+        {/* Pairing code */}
+
+        <View style={s.card}>
+          <Text style={s.label}>
+            PAIRING CODE
+          </Text>
+
+          <TextInput
+            value={pairingCode}
+            onChangeText={setPairingCode}
+            placeholder="Enter pairing code"
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            maxLength={8}
+            style={s.english}
+          />
         </View>
+
+        {/* Translation input */}
+
         <View style={[s.card, s.row]}>
-          <TextInput multiline style={[s.english, s.input]} value={input} onChangeText={edit}
-            accessibilityLabel="Sentence" placeholder="Choose a sample above" />
-          {!!input && <Pressable accessibilityLabel="Clear" hitSlop={10} onPress={() => edit('')}>
-            <Text style={{ fontSize: 24, color: green }}>×</Text>
-          </Pressable>}
+
+          <TextInput
+            multiline
+            value={input}
+            onChangeText={(text) => {
+              setInput(text);
+              setTranslations([]);
+              setError('');
+            }}
+            placeholder="Enter Vietnamese or English..."
+            maxLength={600}
+            editable={!loading}
+            style={[s.english, s.input]}
+          />
+
+          {input.length > 0 && !loading && (
+            <Pressable
+              onPress={() => {
+                setInput('');
+                setTranslations([]);
+                setError('');
+              }}
+            >
+              <Text style={s.norwegian}>×</Text>
+            </Pressable>
+          )}
+
         </View>
-        <Pressable accessibilityRole="button" disabled={!input.trim()} onPress={translate}
-          style={({ pressed }) => [s.button, {opacity: !input.trim() ? 0.45 : pressed ? 0.75 : 1}]}>
-          <Text style={s.buttonText}>Translate</Text>
+
+        {/* Translate button */}
+
+        <Pressable
+          style={s.button}
+          onPress={translate}
+          disabled={loading}
+        >
+          {loading ? (
+            <ActivityIndicator color="white" />
+          ) : (
+            <Text style={s.buttonText}>
+              Translate
+            </Text>
+          )}
         </Pressable>
-        {result === -1 && <Text style={s.secondary}>Demo mode · Choose Việt or English above, then tap Translate.</Text>}
-        {result !== null && result >= 0 && (
+
+        {/* Error message */}
+
+        {error !== '' && (
+          <Text style={{ color: '#B3261E' }}>
+            {error}
+          </Text>
+        )}
+
+        {/* Translation results */}
+
+        {translations.length > 0 && (
           <>
-            <Text style={s.heading}>3 ways to say it</Text>
-            <Text style={s.secondary}>Tap a card to explore the highlighted phrase.</Text>
-            {lessons[result].map(item => <TranslationCard key={item.root} item={item} />)}
+            <Text style={s.heading}>
+              3 ways to say it
+            </Text>
+
+            {translations.map((item, index) => (
+              <TranslationCard
+                key={index}
+                item={item}
+              />
+            ))}
           </>
         )}
+
       </ScrollView>
     </View>
   );
